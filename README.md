@@ -1,6 +1,8 @@
 # FinPulse Engine
 
-**Real-Time Financial Intelligence & Hybrid Retrieval Engine** built from scratch with a **C++20 core (BM25 + HNSW + Reciprocal Rank Fusion)** exposed via `pybind11`, backed by a **Redpanda + DuckDB** streaming pipeline, **OLS Event-Study / EWMA Volatility** quantitative analytics, and a **citation-verified LangGraph agent**.
+**Real-Time Financial Intelligence, Hybrid Retrieval Engine & Institutional Quant Workbench** built from scratch with a **C++20 core (BM25 + HNSW + Reciprocal Rank Fusion)** exposed via `pybind11`, backed by a **Redpanda + DuckDB** streaming pipeline, **OLS Event-Study / EWMA Volatility** analytics, a **citation-verified LangGraph agent**, and a **FastAPI + TradingView Workbench**.
+
+![FinPulse Quant Workbench](docs/workbench.png)
 
 ---
 
@@ -22,11 +24,14 @@
         │                              │
         └──────────────┬───────────────┘
                        ▼
-        LangGraph Grounded Multi-Agent
+        LangGraph 5-Node Grounded Agent
   [Router] ─► [C++20 Retrieve] ─► [OLS Event Study] ─► [Synthesize] ─► [Citation Verifier]
                        │
                        ▼
-             Streamlit Dashboard
+      FastAPI Server (/api/search, /api/agent, /api/quant, /api/watchlist)
+                       │
+                       ▼
+       Quant Workbench UI (TradingView Charts + Live C++20 Re-ranking)
 ```
 
 ---
@@ -34,17 +39,19 @@
 ## Key Engineering Highlights
 
 1. **C++20 Hybrid Search Engine from Scratch (`cpp_core/`):**
-   - **BM25Index:** Custom ASCII tokenizer, inverted index, `std::partial_sort` top-K selection, and GIL-free query execution.
-   - **HNSWIndex:** Multi-layer skip-list graph with flat contiguous `std::vector<float>` memory layout, L2-normalized cosine distance, Algorithm 4 diversity heuristic neighbor selection, and zero-allocation `thread_local` visited-tag tracking.
-   - **HybridIndex:** Atomic dual-index insertion and Reciprocal Rank Fusion (RRF) returning explainable per-rank breakdowns (`bm25_rank`, `vector_rank`, `rrf_score`).
+   - **BM25Index:** Custom ASCII tokenizer, inverted index, `std::partial_sort` top-K selection, and GIL-free execution.
+   - **HNSWIndex:** Multi-layer navigable small-world graph with contiguous `std::vector<float>` storage, L2-normalized cosine distance, Algorithm 4 diversity heuristic neighbor selection, and zero-allocation `thread_local` visited-tag tracking.
+   - **HybridIndex:** Atomic dual-index insertion and weighted Reciprocal Rank Fusion (RRF) returning explainable rank breakdowns (`bm25_rank`, `vector_rank`, `rrf_score`).
 2. **Real-Time Streaming & Fast Hydration (`pipeline/`):**
-   - Kafka-compatible **Redpanda** broker + Console (`docker-compose.yml`) decoupling ingestion from embedding/indexing.
-   - **DuckDB** persists raw articles, OHLCV bars, and 384d ONNX embeddings for sub-second cold-start hydration directly into C++20 memory.
+   - Kafka-compatible **Redpanda** broker + Console (`docker-compose.yml`) decoupling market ingestion from ONNX embedding and indexing.
+   - **DuckDB** persists raw articles, OHLCV bars, and 384d embeddings for sub-second cold-start hydration directly into C++20 memory.
 3. **Quantitative Market Event Study (`quant_ds/`):**
-   - Non-overlapping estimation window OLS Market Model ($R_{i,t} = \alpha_i + \beta_i R_{\text{SPY},t} + \varepsilon_{i,t}$) to prevent data leakage when computing Abnormal Returns (AR), Cumulative Abnormal Returns (CAR), $t$-statistics, and RiskMetrics EWMA Volatility ($\lambda = 0.94$).
+   - Non-overlapping estimation window OLS Market Model ($R_{i,t} = \alpha_i + \beta_i R_{\text{SPY},t} + \varepsilon_{i,t}$) preventing data leakage when computing Abnormal Returns (AR), Cumulative Abnormal Returns (CAR), $t$-statistics, $R^2$, and RiskMetrics EWMA Volatility ($\lambda = 0.94$).
 4. **Zero-Hallucination Grounded Agent (`agent/`):**
-   - 5-node **LangGraph** workflow combining live C++20 retrieval and Quant statistics with a deterministic **Citation Verifier** that rejects hallucinated `[DOC:<id>]` tags and computes Faithfulness & Coverage scores.
+   - 5-node **LangGraph** workflow pairing C++20 retrieval and Quant statistics with a deterministic **Citation Verifier** that flags fabricated `[DOC:<id>]` references and scores Faithfulness & Coverage.
    - Supports **Gemini API** (`GEMINI_API_KEY`), **Local OpenAI-compatible LLM** (`LOCAL_LLM_URL`), and deterministic offline extractive synthesis.
+5. **FastAPI Service & Institutional Workbench (`api/`, `web/`):**
+   - Production REST API with Swagger UI (`/docs`) serving live C++20 re-ranking with rank-delta tracking, RRF lexical/semantic attribution bars, a slide-over document inspector, 30-day watchlist sparklines, and multi-mode Quant charts (`Price & Shocks`, `Rel vs SPY`, `EWMA Vol`, `Beta vs Vol Risk Matrix`).
 
 ---
 
@@ -76,7 +83,7 @@ Evaluated across 15 curated financial queries spanning exact SEC/ticker lexical 
 | HNSW Vector Only | 0.9667 | 0.9333 | 0.9292 | 0.031 |
 | Hybrid RRF (1:1 baseline) | 0.9333 | 0.8133 | 0.8333 | 0.035 |
 
-> **Engineering Takeaway:** Unweighted 1:1 RRF degraded MRR on pure semantic-paraphrase queries where lexical BM25 returned noisy candidates. Informed by this ablation, the production agent defaults to asymmetric RRF weighting (`bm25_weight=0.35`, `vector_weight=1.0`), tunable live in the dashboard.
+> **Engineering Takeaway:** Unweighted 1:1 RRF degraded MRR on pure semantic-paraphrase queries where lexical BM25 introduced noisy candidates. Informed by this ablation, the production agent defaults to asymmetric RRF weighting (`bm25_weight=0.35`, `vector_weight=1.0`), tunable live in the workbench.
 
 ### 3. Event-Driven Abnormal Return Study (`NVDA vs SPY`, 6M Window)
 
@@ -92,7 +99,7 @@ Evaluated across 15 curated financial queries spanning exact SEC/ticker lexical 
 
 ## Quickstart
 
-### 1. Build C++20 Extension & Run Test Suite
+### 1. Build C++20 Extension & Run Tests
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -112,17 +119,17 @@ docker exec finpulse-redpanda rpk topic create news.raw prices.raw
 python -m pipeline.producer
 python -m pipeline.consumer --drain 4
 ```
-Redpanda Console is available at `http://localhost:8080`.
+Redpanda Console: `http://localhost:8080`
 
-### 3. Run Quant Analytics, Agent & Dashboard
+### 3. Launch FastAPI Server & Quant Workbench
 ```powershell
-python -m quant_ds.event_study --ticker NVDA
-python -m quant_ds.rag_eval
-
 # Optional: enable Gemini synthesis (otherwise uses deterministic grounded synthesis)
 # $env:GEMINI_API_KEY="your-api-key"
-streamlit run app.py
+uvicorn api.server:app --reload
 ```
+- **Quant Workbench:** `http://127.0.0.1:8000`
+- **Swagger API Docs:** `http://127.0.0.1:8000/docs`
+- **Legacy Streamlit Prototype:** `streamlit run app.py`
 
 ---
 
@@ -130,18 +137,14 @@ streamlit run app.py
 
 ```text
 finpulse-engine/
-├── cpp_core/
-│   ├── CMakeLists.txt
-│   ├── include/
-│   │   ├── bm25.hpp          # C++20 BM25 inverted index
-│   │   ├── hnsw.hpp          # C++20 multi-layer HNSW with diversity heuristic
-│   │   └── hybrid.hpp        # Atomic BM25 + HNSW + RRF engine
-│   └── src/bindings.cpp      # pybind11 NumPy zero-copy & GIL-free bindings
+├── cpp_core/                 # C++20 BM25, multi-layer HNSW, Hybrid RRF + pybind11 bindings
 ├── pipeline/                 # Redpanda producer, consumer, ONNX embedder, DuckDB store
 ├── quant_ds/                 # OLS Event Study, EWMA Volatility, RAG Ablation suite
 ├── agent/                    # LangGraph 5-node multi-agent & citation verifier
+├── api/                      # FastAPI REST endpoints (/search, /agent, /quant, /watchlist)
+├── web/                      # Institutional Quant Workbench (TradingView Charts + live RRF UI)
 ├── benchmarks/               # p50/p95/p99 & Recall@10 benchmark harness
-├── tests/                    # 15 pytest suites across C++, DuckDB, Quant DS, and Agent
-├── app.py                    # Interactive Streamlit dashboard
+├── tests/                    # 16 pytest suites across C++, DuckDB, Quant DS, Agent, and API
+├── docs/                     # Workbench screenshots
 └── docker-compose.yml        # Redpanda + Redpanda Console
 ```
